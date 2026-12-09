@@ -1,6 +1,6 @@
 # Air Hockey
 
-A top-down air hockey game you play against the computer, right in your browser.
+A 3D air hockey game you play against the computer, right in your browser. The camera looks down the table from behind your mallet.
 
 ## How to play
 - Open `index.html` in a browser (or turn on GitHub Pages for this repo).
