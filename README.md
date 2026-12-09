@@ -19,3 +19,6 @@ A 3D air hockey game you play against the computer, right in your browser. The c
   - **Boards** with upgrades: +coins, faster shots, a wider AI goal or a slower AI.
   - **Characters** with upgrades: bigger mallet, faster mallet, harder shots, smaller goal, or all of them with Champion.
 - Your coins and items are saved in your browser.
+
+## Play online
+https://oliverbeals46-cell.github.io/hocky/
