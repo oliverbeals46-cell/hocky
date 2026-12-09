@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Air Hockey</title>
+<meta name="claude:search" content="A top-down air hockey game played against a computer opponent with selectable difficulty. Move the mouse or trackpad to swing your mallet, no clicking needed, with sound effects for hits and goals. Earn coins to buy mallet skins, pucks, boards and characters that carry gameplay upgrades. Arcade table game, neon rink.">
+
+<style>
+  :root {
+    --bg: #0b1020; --panel: #141b33; --panel2: #1c2547; --text: #eef2ff; --muted: #93a0c8;
+    --accent: #38e1ff; --accent2: #ff4fa3; --gold: #ffd34d; --good: #4dff9a; --bad: #ff5c5c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: radial-gradient(circle at 50% 0%, #1a2350, var(--bg) 70%); color: var(--text);
+    font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif; overflow: hidden; user-select: none; }
+  #app { position: relative; height: 100%; display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; border-radius: 28px; box-shadow: 0 0 60px rgba(56,225,255,.25); }
+  canvas.playing { cursor: none; }
+  .screen { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; padding: 20px; }
+  .screen.show { display: flex; }
+  .card { background: rgba(20,27,51,.96); border: 1px solid #2c3870; border-radius: 22px; padding: 26px 28px; width: min(560px, 100%);
+    max-height: 100%; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  h1 { margin: 0 0 4px; font-size: 44px; letter-spacing: 2px; text-align: center;
+    background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  h2 { margin: 0 0 14px; font-size: 26px; text-align: center; }
+  .sub { color: var(--muted); text-align: center; margin: 0 0 18px; font-size: 14px; }
+  .coins { color: var(--gold); font-weight: bold; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin: 10px 0; }
+  button { font: inherit; border: 0; border-radius: 12px; padding: 11px 18px; cursor: pointer; color: var(--text);
+    background: var(--panel2); border: 1px solid #34407a; transition: transform .08s, background .15s; }
+  button:hover { background: #26315e; transform: translateY(-1px); }
+  button.primary { background: linear-gradient(90deg, #1fb6d6, #c23c86); border: 0; font-weight: bold; font-size: 18px; padding: 14px 26px; }
+  button.sel { outline: 2px solid var(--accent); background: #213066; }
+  button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+  .big { width: 100%; margin-top: 8px; }
+  .label { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: 1px; text-align: center; margin-top: 14px; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+  .tabs button { flex: 1; padding: 9px 4px; font-size: 14px; }
+  .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .item { background: var(--panel2); border: 1px solid #34407a; border-radius: 14px; padding: 12px; text-align: center; display: flex; flex-direction: column; gap: 6px; }
+  .item.equipped { border-color: var(--good); box-shadow: 0 0 12px rgba(77,255,154,.25); }
+  .item canvas { margin: 0 auto; border-radius: 10px; box-shadow: none; }
+  .item .name { font-weight: bold; }
+  .item .perk { font-size: 12px; color: var(--accent); min-height: 30px; }
+  .item button { padding: 7px 10px; font-size: 14px; }
+  .help { font-size: 13px; color: var(--muted); line-height: 1.5; }
+  #hudPause { position: absolute; top: 12px; right: 14px; font-size: 13px; color: var(--muted); display: none; }
+  #toast { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); background: #26315e; padding: 10px 18px; border-radius: 12px;
+    opacity: 0; transition: opacity .25s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+  .result { font-size: 54px; font-weight: bold; text-align: center; margin: 6px 0; }
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="game"></canvas>
+  <div id="hudPause">Esc = pause</div>
+
+  <!-- MENU -->
+  <div class="screen show" id="menu">
+    <div class="card">
+      <h1>AIR HOCKEY</h1>
+      <p class="sub">Just move your mouse or trackpad to swing your mallet. No clicking needed.</p>
+      <p class="sub">Coins: <span class="coins" id="menuCoins">0</span></p>
+      <div class="label">Difficulty</div>
+      <div class="row" id="diffRow"></div>
+      <div class="label">First to</div>
+      <div class="row" id="goalRow"></div>
+      <button class="primary big" id="playBtn">▶ PLAY</button>
+      <div class="row">
+        <button id="shopBtn">🛒 Shop</button>
+        <button id="soundBtn">🔊 Sound: On</button>
+        <button id="helpBtn">❓ How to play</button>
+      </div>
+      <div class="help" id="loadout" style="text-align:center"></div>
+    </div>
+  </div>
+
+  <!-- SHOP -->
+  <div class="screen" id="shop">
+    <div class="card" style="width:min(720px,100%)">
+      <h2>Shop <span class="coins">🪙 <span id="shopCoins">0</span></span></h2>
+      <div class="tabs" id="tabs"></div>
+      <div class="items" id="items"></div>
+      <button class="big" id="shopBack" style="margin-top:16px">← Back</button>
+    </div>
+  </div>
+
+  <!-- HELP -->
+  <div class="screen" id="help">
+    <div class="card">
+      <h2>How to play</h2>
+      <div class="help">
+        <p>🖱️ <b>Move</b> your mouse or slide on your trackpad. Your mallet (bottom) follows it. Swipe fast through the puck to smash it.</p>
+        <p>🥅 Score by getting the puck into the AI's goal at the top. Guard your goal at the bottom.</p>
+        <p>🪙 You earn coins for every goal and a bigger bonus for winning. Harder AI pays more.</p>
+        <p>🛒 Spend coins in the Shop:<br>
+          • <b>Skins</b> change how your mallet looks.<br>
+          • <b>Pucks</b> change the puck and its trail.<br>
+          • <b>Boards</b> have upgrades like bigger enemy goals or extra coins.<br>
+          • <b>Characters</b> have upgrades like a bigger mallet, harder shots or faster moves.</p>
+        <p>⏸️ Press <b>Esc</b> to pause.</p>
+      </div>
+      <button class="big" id="helpBack">← Back</button>
+    </div>
+  </div>
+
+  <!-- PAUSE -->
+  <div class="screen" id="pause">
+    <div class="card" style="width:min(380px,100%)">
+      <h2>Paused</h2>
+      <button class="primary big" id="resumeBtn">Resume</button>
+      <button class="big" id="quitBtn">Quit to menu</button>
+    </div>
+  </div>
+
+  <!-- RESULT -->
+  <div class="screen" id="over">
+    <div class="card" style="width:min(420px,100%)">
+      <div class="result" id="resultText">YOU WIN!</div>
+      <p class="sub" id="resultScore"></p>
+      <p class="sub">Coins earned: <span class="coins" id="resultCoins">0</span></p>
+      <button class="primary big" id="againBtn">Play again</button>
+      <button class="big" id="overMenu">Menu</button>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+</div>
+
+<script>
+(() => {
+// ---------- DATA ----------
+const DIFFS = {
+  easy:   { name: 'Easy',   speed: 260, react: 0.22, error: 40, aggr: 0.5, bonus: 20 },
+  medium: { name: 'Medium', speed: 420, react: 0.12, error: 22, aggr: 0.7, bonus: 40 },
+  hard:   { name: 'Hard',   speed: 620, react: 0.06, error: 10, aggr: 0.85, bonus: 75 },
+  insane: { name: 'Insane', speed: 900, react: 0.02, error: 3,  aggr: 1.0, bonus: 130 },
+};
+const GOAL_OPTS = [3, 5, 7];
+
+const SHOP = {
+  skins: { title: 'Skins', items: [
+    { id: 'cyan',    name: 'Cyan Classic', price: 0,   c1: '#38e1ff', c2: '#0b6f8a', perk: 'Starter mallet' },
+    { id: 'fire',    name: 'Fireball',     price: 80,  c1: '#ff7a1a', c2: '#b3120a', perk: 'Hot orange' },
+    { id: 'lime',    name: 'Toxic Lime',   price: 80,  c1: '#a6ff2e', c2: '#2c7a0b', perk: 'Glowing green' },
+    { id: 'royal',   name: 'Royal',        price: 150, c1: '#b77bff', c2: '#ffd34d', perk: 'Purple & gold', ring: true },
+    { id: 'candy',   name: 'Candy Swirl',  price: 150, c1: '#ff8ad8', c2: '#ffffff', perk: 'Pink stripes', ring: true },
+    { id: 'shadow',  name: 'Shadow',       price: 250, c1: '#2a2a3a', c2: '#ff2e63', perk: 'Dark with red glow', ring: true },
+    { id: 'rainbow', name: 'Rainbow',      price: 400, c1: 'rainbow', c2: '#ffffff', perk: 'Color-shifting!' },
+  ]},
+  pucks: { title: 'Pucks', items: [
+    { id: 'black',  name: 'Standard',   price: 0,   color: '#20232e', rim: '#e6e6e6', trail: null, perk: 'Plain puck' },
+    { id: 'gold',   name: 'Gold Coin',  price: 100, color: '#ffcf33', rim: '#a8790a', trail: '#ffd34d', perk: 'Golden trail' },
+    { id: 'plasma', name: 'Plasma',     price: 180, color: '#38e1ff', rim: '#ffffff', trail: '#38e1ff', perk: 'Electric trail' },
+    { id: 'lava',   name: 'Lava Rock',  price: 220, color: '#ff4d1a', rim: '#4a0d00', trail: '#ff7a1a', perk: 'Fiery trail' },
+    { id: 'ghost',  name: 'Ghost',      price: 300, color: 'rgba(230,240,255,.55)', rim: '#ffffff', trail: '#c9d6ff', perk: 'Spooky see-through' },
+    { id: 'galaxy', name: 'Galaxy',     price: 450, color: '#4a1a8a', rim: '#ff4fa3', trail: 'rainbow', perk: 'Rainbow trail' },
+  ]},
+  boards: { title: 'Boards', items: [
+    { id: 'classic', name: 'Classic Rink',  price: 0,    bg1: '#dff6ff', bg2: '#b9e6f5', line: '#e2405f', line2: '#3a7bd5', perk: 'No upgrades', up: {} },
+    { id: 'neon',    name: 'Neon Arcade',   price: 200,  bg1: '#12082b', bg2: '#1d0f45', line: '#ff4fa3', line2: '#38e1ff', perk: '+25% coins', up: { coins: 1.25 } },
+    { id: 'ice',     name: 'Ice Palace',    price: 350,  bg1: '#f2fbff', bg2: '#cdeeff', line: '#6ec6ff', line2: '#a28bff', perk: 'Your shots +15% faster', up: { power: 1.15 } },
+    { id: 'lava',    name: 'Lava Pit',      price: 550,  bg1: '#2b0a05', bg2: '#4a1306', line: '#ff7a1a', line2: '#ffd34d', perk: 'AI goal 18% wider', up: { enemyGoal: 1.18 } },
+    { id: 'jungle',  name: 'Jungle',        price: 700,  bg1: '#0f3b1e', bg2: '#185a2d', line: '#a6ff2e', line2: '#ffd34d', perk: 'AI mallet 15% slower', up: { aiSlow: 0.85 } },
+    { id: 'galaxy',  name: 'Galaxy',        price: 1000, bg1: '#070418', bg2: '#170a3a', line: '#b77bff', line2: '#38e1ff', perk: '+50% coins & AI goal 10% wider', up: { coins: 1.5, enemyGoal: 1.1 }, stars: true },
+  ]},
+  chars: { title: 'Characters', items: [
+    { id: 'rookie',   name: 'Rookie',    price: 0,    face: '🙂', perk: 'No upgrades', up: {} },
+    { id: 'speedy',   name: 'Speedy',    price: 250,  face: '⚡', perk: 'Mallet moves 35% faster', up: { speed: 1.35 } },
+    { id: 'tank',     name: 'Tank',      price: 350,  face: '🛡️', perk: 'Mallet 25% bigger', up: { size: 1.25 } },
+    { id: 'sniper',   name: 'Sniper',    price: 450,  face: '🎯', perk: 'Shots 25% harder', up: { power: 1.25 } },
+    { id: 'wall',     name: 'The Wall',  price: 600,  face: '🧱', perk: 'Your goal 18% smaller', up: { myGoal: 0.82 } },
+    { id: 'champ',    name: 'Champion',  price: 1200, face: '👑', perk: 'Bigger, faster AND harder shots', up: { size: 1.15, speed: 1.25, power: 1.2 } },
+  ]},
+};
+
+// ---------- SAVE ----------
+const SAVE_KEY = 'airHockeySave_v1';
+const defaults = { coins: 0, owned: { skins: ['cyan'], pucks: ['black'], boards: ['classic'], chars: ['rookie'] },
+  eq: { skins: 'cyan', pucks: 'black', boards: 'classic', chars: 'rookie' }, diff: 'medium', toGoal: 5, sound: true };
+let save = JSON.parse(JSON.stringify(defaults));
+try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s) save = Object.assign(save, s); } catch (e) {}
+function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
+const getItem = (cat, id) => SHOP[cat].items.find(i => i.id === id) || SHOP[cat].items[0];
+
+// ---------- SOUND ----------
+let actx = null;
+function audio() {
+  if (!save.sound) return null;
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+  } catch (e) { return null; }
+  return actx;
+}
+function tone(freq, dur, type = 'sine', vol = 0.2, slide = 0, delay = 0) {
+  const a = audio(); if (!a) return;
+  const t = a.currentTime + delay;
+  const o = a.createOscillator(), g = a.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+function noise(dur, vol = 0.2, freq = 2000) {
+  const a = audio(); if (!a) return;
+  const len = Math.floor(a.sampleRate * dur), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+  f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 1.2; g.gain.value = vol;
+  s.buffer = buf; s.connect(f).connect(g).connect(a.destination); s.start();
+}
+let lastHitSnd = 0;
+const SFX = {
+  hit(power) { const now = performance.now(); if (now - lastHitSnd < 40) return; lastHitSnd = now;
+    const v = Math.min(1, power); noise(0.07, 0.25 + v * 0.35, 2500 + v * 1500); tone(420 + v * 500, 0.08, 'triangle', 0.15 + v * 0.15, -200); },
+  wall(power) { const now = performance.now(); if (now - lastHitSnd < 40) return; lastHitSnd = now;
+    const v = Math.min(1, power); noise(0.05, 0.12 + v * 0.2, 900); tone(180, 0.07, 'square', 0.05 + v * 0.06, -60); },
+  goalFor() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.22, 'square', 0.09, 0, i * 0.09)); noise(0.6, 0.15, 3000); },
+  goalAgainst() { [392, 330, 262].forEach((f, i) => tone(f, 0.28, 'sawtooth', 0.08, 0, i * 0.12)); },
+  beep(hi) { tone(hi ? 880 : 520, 0.12, 'square', 0.08); },
+  buy() { tone(988, 0.1, 'square', 0.08); tone(1319, 0.25, 'square', 0.08, 0, 0.08); },
+  click() { tone(660, 0.05, 'triangle', 0.06); },
+  win() { [523, 659, 784, 659, 784, 1047].forEach((f, i) => tone(f, 0.25, 'square', 0.08, 0, i * 0.12)); },
+  lose() { [440, 415, 392, 330].forEach((f, i) => tone(f, 0.35, 'triangle', 0.1, 0, i * 0.18)); },
+};
+
+// ---------- CANVAS ----------
+const W = 500, H = 820, WALL = 14;
+const cv = document.getElementById('game'), ctx = cv.getContext('2d');
+let scale = 1;
+function resize() {
+  const s = Math.min((innerWidth - 20) / W, (innerHeight - 20) / H);
+  scale = s; const dpr = window.devicePixelRatio || 1;
+  cv.style.width = W * s + 'px'; cv.style.height = H * s + 'px';
+  cv.width = Math.round(W * s * dpr); cv.height = Math.round(H * s * dpr);
+  ctx.setTransform(s * dpr, 0, 0, s * dpr, 0, 0);
+}
+addEventListener('resize', resize); resize();
+
+// ---------- GAME STATE ----------
+const BASE_GOAL = 170, PUCK_R = 17, MALLET_R = 30, MAX_PUCK = 1500;
+let state = 'menu'; // menu | play | pause | over
+let G = null;
+const mouse = { x: W / 2, y: H - 120 };
+
+function stats() {
+  const board = getItem('boards', save.eq.boards).up, ch = getItem('chars', save.eq.chars).up;
+  return {
+    malletR: MALLET_R * (ch.size || 1),
+    pSpeed: 1900 * (ch.speed || 1),
+    power: (board.power || 1) * (ch.power || 1),
+    enemyGoal: BASE_GOAL * (board.enemyGoal || 1),
+    myGoal: BASE_GOAL * (ch.myGoal || 1),
+    aiSlow: board.aiSlow || 1,
+    coinMult: board.coins || 1,
+  };
+}
+
+function newGame() {
+  const st = stats(), d = DIFFS[save.diff];
+  G = {
+    st, d, toGoal: save.toGoal,
+    p: { x: W / 2, y: H - 110, vx: 0, vy: 0, r: st.malletR },
+    ai: { x: W / 2, y: 110, vx: 0, vy: 0, r: MALLET_R, tx: W / 2, ty: 110, think: 0 },
+    puck: { x: W / 2, y: H / 2, vx: 0, vy: 0, r: PUCK_R },
+    score: [0, 0], coins: 0, freeze: 0, countdown: 0, msg: '', msgT: 0, trail: [], sparks: [], shake: 0, t: 0, stuck: 0,
+  };
+  mouse.x = W / 2; mouse.y = H - 110;
+  serve(Math.random() < 0.5 ? 'p' : 'ai', true);
+}
+
+function serve(toward, first) {
+  const pk = G.puck;
+  pk.x = W / 2; pk.y = toward === 'p' ? H / 2 + 90 : H / 2 - 90; pk.vx = pk.vy = 0;
+  G.ai.x = W / 2; G.ai.y = 110; G.ai.vx = G.ai.vy = 0;
+  G.trail = []; G.countdown = first ? 3 : 2.2; G.lastBeep = Math.ceil(G.countdown);
+}
+
+// ---------- INPUT ----------
+function toLocal(e) {
+  const r = cv.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale };
+}
+addEventListener('pointermove', e => { const p = toLocal(e); mouse.x = p.x; mouse.y = p.y; });
+addEventListener('keydown', e => {
+  if (e.key === 'Escape' || e.key === 'p') {
+    if (state === 'play') setState('pause');
+    else if (state === 'pause') setState('play');
+  }
+});
+addEventListener('blur', () => { if (state === 'play') setState('pause'); });
+
+// ---------- PHYSICS ----------
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+function moveMallet(m, tx, ty, maxSpeed, dt, top) {
+  const minY = top ? WALL + m.r : H / 2 + m.r;
+  const maxY = top ? H / 2 - m.r : H - WALL - m.r;
+  tx = clamp(tx, WALL + m.r, W - WALL - m.r); ty = clamp(ty, minY, maxY);
+  let dx = tx - m.x, dy = ty - m.y; const dist = Math.hypot(dx, dy), step = maxSpeed * dt;
+  if (dist > step) { dx = dx / dist * step; dy = dy / dist * step; }
+  m.vx = dx / dt; m.vy = dy / dt; m.x += dx; m.y += dy;
+}
+
+function collideMallet(m, pk, power, who) {
+  const dx = pk.x - m.x, dy = pk.y - m.y, dist = Math.hypot(dx, dy), minD = m.r + pk.r;
+  if (dist >= minD || dist === 0) return;
+  const nx = dx / dist, ny = dy / dist;
+  pk.x = m.x + nx * minD; pk.y = m.y + ny * minD;
+  const rvx = pk.vx - m.vx, rvy = pk.vy - m.vy, vn = rvx * nx + rvy * ny;
+  if (vn < 0) {
+    const e = 0.9;
+    pk.vx -= (1 + e) * vn * nx; pk.vy -= (1 + e) * vn * ny;
+    pk.vx *= power; pk.vy *= power;
+    const sp = Math.hypot(pk.vx, pk.vy), cap = MAX_PUCK * Math.min(1.25, power);
+    if (sp > cap) { pk.vx *= cap / sp; pk.vy *= cap / sp; }
+    const impact = Math.min(1, -vn / 1200);
+    SFX.hit(impact);
+    if (impact > 0.35) { G.shake = 6 * impact; spark(pk.x - nx * pk.r, pk.y - ny * pk.r, who === 'p' ? '#38e1ff' : '#ff4fa3', 10); }
+  }
+}
+
+function physics(dt) {
+  const { p, ai, puck: pk, st } = G;
+  // player mallet follows mouse
+  moveMallet(p, mouse.x, mouse.y, st.pSpeed, dt, false);
+  // AI
+  aiThink(dt);
+  moveMallet(ai, ai.tx, ai.ty, G.d.speed * st.aiSlow, dt, true);
+
+  if (G.countdown > 0) return;
+
+  const SUB = 8, h = dt / SUB;
+  for (let s = 0; s < SUB; s++) {
+    pk.x += pk.vx * h; pk.y += pk.vy * h;
+    collideMallet(p, pk, st.power, 'p');
+    collideMallet(ai, pk, 1, 'ai');
+    // side walls
+    if (pk.x < WALL + pk.r) { pk.x = WALL + pk.r; pk.vx = Math.abs(pk.vx) * 0.92; SFX.wall(Math.abs(pk.vx) / 1200); }
+    if (pk.x > W - WALL - pk.r) { pk.x = W - WALL - pk.r; pk.vx = -Math.abs(pk.vx) * 0.92; SFX.wall(Math.abs(pk.vx) / 1200); }
+    // top / bottom with goals
+    const topHalf = st.enemyGoal / 2, botHalf = st.myGoal / 2;
+    if (pk.y < WALL + pk.r) {
+      if (Math.abs(pk.x - W / 2) < topHalf - 4) { if (pk.y < -pk.r) return goal('p'); }
+      else { pk.y = WALL + pk.r; pk.vy = Math.abs(pk.vy) * 0.92; SFX.wall(Math.abs(pk.vy) / 1200); }
+    }
+    if (pk.y > H - WALL - pk.r) {
+      if (Math.abs(pk.x - W / 2) < botHalf - 4) { if (pk.y > H + pk.r) return goal('ai'); }
+      else { pk.y = H - WALL - pk.r; pk.vy = -Math.abs(pk.vy) * 0.92; SFX.wall(Math.abs(pk.vy) / 1200); }
+    }
+    // keep puck out of goal-post corners when inside goal mouth
+    if (pk.y < WALL || pk.y > H - WALL) {
+      const half = pk.y < WALL ? topHalf : botHalf;
+      pk.x = clamp(pk.x, W / 2 - half + pk.r, W / 2 + half - pk.r);
+    }
+  }
+  // friction
+  const f = Math.pow(0.55, dt); pk.vx *= f; pk.vy *= f;
+  // unstick: puck resting too long on one side
+  if (Math.hypot(pk.vx, pk.vy) < 25) G.stuck += dt; else G.stuck = 0;
+  if (G.stuck > 4 && pk.y < H / 2) { pk.vy += 120; G.stuck = 0; }
+  if (G.stuck > 6) { pk.vy -= 140; G.stuck = 0; }
+}
+
+function aiThink(dt) {
+  const { ai, puck: pk, d } = G;
+  ai.think -= dt;
+  if (ai.think > 0) return;
+  ai.think = d.react;
+  const err = () => (Math.random() * 2 - 1) * d.error;
+  const homeY = 95;
+  const inMyHalf = pk.y < H / 2;
+  const comingAtMe = pk.vy < -40;
+  if (inMyHalf && (pk.vy > -250 || pk.y < ai.y + 10) && Math.random() < d.aggr + 0.15) {
+    // attack: get behind the puck and hit it toward the player's goal
+    if (pk.y < ai.y + 5) {
+      // puck is behind AI — go around it
+      ai.tx = pk.x + (pk.x < W / 2 ? 60 : -60); ai.ty = pk.y - 50;
+    } else {
+      const gx = W / 2 + err() * 2, gy = H;
+      const ax = pk.x - gx, ay = pk.y - gy, al = Math.hypot(ax, ay);
+      // drive through the puck along the line toward the player's goal
+      ai.tx = pk.x - (ax / al) * 35 + err(); ai.ty = pk.y - (ay / al) * 35 + err() * 0.5;
+    }
+  } else if (comingAtMe) {
+    // defend: predict x where puck crosses defense line
+    const lineY = homeY + 20, t = (pk.y - lineY) / -pk.vy;
+    let px = pk.x + pk.vx * t;
+    const L = WALL + pk.r, R = W - WALL - pk.r, span = R - L;
+    let k = (px - L) % (2 * span); if (k < 0) k += 2 * span;
+    px = k > span ? R - (k - span) : L + k;
+    ai.tx = px + err(); ai.ty = homeY + err() * 0.3;
+  } else {
+    // guard position between puck and goal
+    ai.tx = W / 2 + (pk.x - W / 2) * 0.45 + err(); ai.ty = homeY + err() * 0.3;
+  }
+}
+
+function goal(who) {
+  const pk = G.puck;
+  if (who === 'p') {
+    G.score[0]++; const c = Math.round(5 * G.st.coinMult); G.coins += c;
+    G.msg = 'GOAL! +' + c + '🪙'; SFX.goalFor(); spark(pk.x, 20, '#ffd34d', 40);
+  } else {
+    G.score[1]++; G.msg = 'AI scores'; SFX.goalAgainst(); spark(pk.x, H - 20, '#ff5c5c', 30);
+  }
+  G.msgT = 1.6; G.shake = 10;
+  if (G.score[0] >= G.toGoal || G.score[1] >= G.toGoal) { G.endT = 1.4; pk.vx = pk.vy = 0; pk.x = -999; return; }
+  serve(who === 'p' ? 'ai' : 'p');
+}
+
+function spark(x, y, color, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, s = 80 + Math.random() * 380;
+    G.sparks.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.5 + Math.random() * 0.5, color });
+  }
+}
+
+// ---------- DRAW ----------
+function rainbow(t, off = 0) { return `hsl(${(t * 120 + off) % 360},100%,60%)`; }
+
+function drawBoard(c, b, w, h, st, t) {
+  const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, b.bg1); g.addColorStop(0.5, b.bg2); g.addColorStop(1, b.bg1);
+  c.fillStyle = g; c.beginPath(); c.roundRect(0, 0, w, h, 28 * w / W); c.fill();
+  if (b.stars) {
+    for (let i = 0; i < 70; i++) {
+      const x = (i * 97.3) % w, y = (i * 211.7) % h, tw = 0.4 + 0.6 * Math.abs(Math.sin(t * 1.5 + i));
+      c.fillStyle = `rgba(255,255,255,${tw * 0.8})`; c.fillRect(x, y, 1.6, 1.6);
+    }
+  }
+  const s = w / W;
+  c.lineWidth = 4 * s; c.strokeStyle = b.line; c.globalAlpha = 0.8;
+  c.beginPath(); c.moveTo(WALL * s, h / 2); c.lineTo(w - WALL * s, h / 2); c.stroke();
+  c.beginPath(); c.arc(w / 2, h / 2, 70 * s, 0, Math.PI * 2); c.stroke();
+  c.strokeStyle = b.line2;
+  c.beginPath(); c.arc(w / 2, 0, 110 * s, 0, Math.PI); c.stroke();
+  c.beginPath(); c.arc(w / 2, h, 110 * s, Math.PI, Math.PI * 2); c.stroke();
+  c.globalAlpha = 1;
+  // walls
+  c.lineWidth = WALL * s; c.strokeStyle = '#2a3566';
+  c.beginPath(); c.roundRect(WALL / 2 * s, WALL / 2 * s, w - WALL * s, h - WALL * s, 24 * s); c.stroke();
+  // goals
+  const eg = (st ? st.enemyGoal : BASE_GOAL) * s, mg = (st ? st.myGoal : BASE_GOAL) * s;
+  c.fillStyle = '#05070f';
+  c.fillRect(w / 2 - eg / 2, 0, eg, WALL * s + 2); c.fillRect(w / 2 - mg / 2, h - WALL * s - 2, mg, WALL * s + 2);
+  c.fillStyle = '#ff4fa3'; c.fillRect(w / 2 - eg / 2 - 4 * s, 0, 6 * s, WALL * s + 4); c.fillRect(w / 2 + eg / 2 - 2 * s, 0, 6 * s, WALL * s + 4);
+  c.fillStyle = '#38e1ff'; c.fillRect(w / 2 - mg / 2 - 4 * s, h - WALL * s - 4, 6 * s, WALL * s + 4); c.fillRect(w / 2 + mg / 2 - 2 * s, h - WALL * s - 4, 6 * s, WALL * s + 4);
+}
+
+function drawMallet(c, x, y, r, skin, t, face) {
+  const c1 = skin.c1 === 'rainbow' ? rainbow(t) : skin.c1, c2 = skin.c1 === 'rainbow' ? rainbow(t, 180) : skin.c2;
+  c.save();
+  c.shadowColor = c1; c.shadowBlur = r * 0.6;
+  const g = c.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r);
+  g.addColorStop(0, '#ffffff'); g.addColorStop(0.25, c1); g.addColorStop(1, c2);
+  c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+  c.shadowBlur = 0;
+  if (skin.ring) { c.lineWidth = r * 0.14; c.strokeStyle = c2; c.beginPath(); c.arc(x, y, r * 0.72, 0, Math.PI * 2); c.stroke(); }
+  if (skin.id === 'candy') { c.strokeStyle = '#ffffff'; c.lineWidth = r * 0.1; for (let i = 0; i < 4; i++) { c.beginPath(); c.arc(x, y, r * 0.85, i * Math.PI / 2 + t, i * Math.PI / 2 + t + 0.6); c.stroke(); } }
+  c.fillStyle = 'rgba(255,255,255,.9)'; c.beginPath(); c.arc(x, y, r * 0.42, 0, Math.PI * 2); c.fill();
+  c.fillStyle = c2; c.beginPath(); c.arc(x, y, r * 0.3, 0, Math.PI * 2); c.fill();
+  if (face) { c.font = `${r * 0.5}px serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(face, x, y + 1); }
+  c.restore();
+}
+
+function drawPuck(c, x, y, r, pk, t) {
+  c.save();
+  c.shadowColor = 'rgba(0,0,0,.4)'; c.shadowBlur = 8; c.shadowOffsetY = 3;
+  c.fillStyle = pk.color; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+  c.shadowBlur = 0; c.shadowOffsetY = 0;
+  c.lineWidth = r * 0.18; c.strokeStyle = pk.rim; c.beginPath(); c.arc(x, y, r * 0.8, 0, Math.PI * 2); c.stroke();
+  if (pk.id === 'galaxy') { c.fillStyle = rainbow(t); c.beginPath(); c.arc(x, y, r * 0.25, 0, Math.PI * 2); c.fill(); }
+  if (pk.id === 'gold') { c.fillStyle = '#a8790a'; c.font = `bold ${r}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('$', x, y + 1); }
+  c.restore();
+}
+
+function render() {
+  const t = performance.now() / 1000;
+  const board = getItem('boards', save.eq.boards);
+  ctx.save();
+  ctx.clearRect(0, 0, W, H);
+  if (G && G.shake > 0.2) ctx.translate((Math.random() - 0.5) * G.shake, (Math.random() - 0.5) * G.shake);
+  drawBoard(ctx, board, W, H, G ? G.st : null, t);
+  if (!G) { ctx.restore(); return; }
+  const pkSkin = getItem('pucks', save.eq.pucks), skin = getItem('skins', save.eq.skins), ch = getItem('chars', save.eq.chars);
+  // score
+  ctx.font = 'bold 64px Trebuchet MS, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(255,79,163,.28)'; ctx.fillText(G.score[1], W / 2, H / 2 - 120);
+  ctx.fillStyle = 'rgba(56,225,255,.28)'; ctx.fillText(G.score[0], W / 2, H / 2 + 120);
+  ctx.font = 'bold 13px Trebuchet MS, sans-serif'; ctx.fillStyle = 'rgba(150,160,200,.8)';
+  ctx.fillText(DIFFS[save.diff].name.toUpperCase() + ' AI', W / 2, H / 2 - 168);
+  ctx.fillText('YOU · ' + ch.name.toUpperCase(), W / 2, H / 2 + 168);
+  // trail
+  if (pkSkin.trail) {
+    G.trail.forEach((p, i) => {
+      const a = i / G.trail.length;
+      ctx.globalAlpha = a * 0.5; ctx.fillStyle = pkSkin.trail === 'rainbow' ? rainbow(t, i * 12) : pkSkin.trail;
+      ctx.beginPath(); ctx.arc(p.x, p.y, G.puck.r * (0.3 + a * 0.6), 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+  }
+  drawPuck(ctx, G.puck.x, G.puck.y, G.puck.r, pkSkin, t);
+  drawMallet(ctx, G.ai.x, G.ai.y, G.ai.r, { id: 'ai', c1: '#ff4fa3', c2: '#7a0f45' }, t, '🤖');
+  drawMallet(ctx, G.p.x, G.p.y, G.p.r, skin, t, ch.face);
+  // sparks
+  G.sparks.forEach(s => { ctx.globalAlpha = Math.max(0, s.life); ctx.fillStyle = s.color; ctx.fillRect(s.x - 2, s.y - 2, 4, 4); });
+  ctx.globalAlpha = 1;
+  // messages
+  if (G.countdown > 0 && !G.endT) {
+    ctx.font = 'bold 90px Trebuchet MS, sans-serif'; ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#0b1020'; ctx.lineWidth = 6;
+    const n = Math.ceil(G.countdown - 0.0001); const txt = G.countdown > 0.25 ? (n > 0 ? n : 'GO') : 'GO!';
+    ctx.strokeText(txt, W / 2, H / 2); ctx.fillText(txt, W / 2, H / 2);
+  }
+  if (G.msgT > 0) {
+    ctx.globalAlpha = Math.min(1, G.msgT); ctx.font = 'bold 42px Trebuchet MS, sans-serif';
+    ctx.fillStyle = G.msg.startsWith('GOAL') ? '#ffd34d' : '#ff5c5c'; ctx.strokeStyle = '#0b1020'; ctx.lineWidth = 6;
+    ctx.strokeText(G.msg, W / 2, H / 2 - 60); ctx.fillText(G.msg, W / 2, H / 2 - 60); ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+}
+
+// ---------- LOOP ----------
+let last = performance.now();
+function loop(now) {
+  let dt = Math.min(0.033, (now - last) / 1000); last = Math.max(last, now);
+  if (state === 'play' && G && dt > 0.0005) {
+    G.t += dt;
+    if (G.endT) { G.endT -= dt; if (G.endT <= 0) return endMatch(), requestAnimationFrame(loop); }
+    if (G.countdown > 0) {
+      G.countdown -= dt; const n = Math.ceil(G.countdown);
+      if (n !== G.lastBeep && n >= 0) { G.lastBeep = n; SFX.beep(n === 0); }
+    }
+    physics(dt);
+    G.trail.push({ x: G.puck.x, y: G.puck.y }); if (G.trail.length > 14) G.trail.shift();
+    G.sparks.forEach(s => { s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= 0.92; s.vy *= 0.92; s.life -= dt * 1.5; });
+    G.sparks = G.sparks.filter(s => s.life > 0);
+    G.msgT -= dt; G.shake *= 0.85;
+  }
+  render();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+function endMatch() {
+  const won = G.score[0] > G.score[1];
+  let earned = G.coins;
+  if (won) earned += Math.round(G.d.bonus * G.st.coinMult);
+  save.coins += earned; persist();
+  document.getElementById('resultText').textContent = won ? 'YOU WIN! 🏆' : 'YOU LOSE';
+  document.getElementById('resultText').style.color = won ? 'var(--good)' : 'var(--bad)';
+  document.getElementById('resultScore').textContent = `${G.score[0]} – ${G.score[1]} vs ${G.d.name} AI` + (won ? ` · win bonus +${Math.round(G.d.bonus * G.st.coinMult)}` : '');
+  document.getElementById('resultCoins').textContent = '+' + earned;
+  won ? SFX.win() : SFX.lose();
+  setState('over');
+}
+
+// ---------- UI ----------
+const $ = id => document.getElementById(id);
+function setState(s) {
+  state = s;
+  ['menu', 'shop', 'help', 'pause', 'over'].forEach(id => $(id).classList.remove('show'));
+  if (s === 'menu') { $('menu').classList.add('show'); refreshMenu(); }
+  if (s === 'shop') { $('shop').classList.add('show'); renderShop(); }
+  if (s === 'help') $('help').classList.add('show');
+  if (s === 'pause') $('pause').classList.add('show');
+  if (s === 'over') $('over').classList.add('show');
+  cv.classList.toggle('playing', s === 'play');
+  $('hudPause').style.display = s === 'play' ? 'block' : 'none';
+  if (s === 'play') last = performance.now();
+}
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 1600); }
+
+function refreshMenu() {
+  $('menuCoins').textContent = save.coins;
+  $('diffRow').innerHTML = '';
+  Object.entries(DIFFS).forEach(([k, d]) => {
+    const b = document.createElement('button'); b.textContent = d.name; if (save.diff === k) b.className = 'sel';
+    b.onclick = () => { save.diff = k; persist(); SFX.click(); refreshMenu(); }; $('diffRow').appendChild(b);
+  });
+  $('goalRow').innerHTML = '';
+  GOAL_OPTS.forEach(n => {
+    const b = document.createElement('button'); b.textContent = n + ' goals'; if (save.toGoal === n) b.className = 'sel';
+    b.onclick = () => { save.toGoal = n; persist(); SFX.click(); refreshMenu(); }; $('goalRow').appendChild(b);
+  });
+  $('soundBtn').textContent = save.sound ? '🔊 Sound: On' : '🔇 Sound: Off';
+  const ch = getItem('chars', save.eq.chars), bd = getItem('boards', save.eq.boards);
+  $('loadout').innerHTML = `Playing as <b>${ch.face} ${ch.name}</b> (${ch.perk}) on <b>${bd.name}</b> (${bd.perk})`;
+}
+
+let shopTab = 'skins';
+function preview(cat, it) {
+  const c = document.createElement('canvas'), s = 90, dpr = window.devicePixelRatio || 1;
+  c.width = s * dpr; c.height = s * dpr; c.style.width = c.style.height = s + 'px';
+  const x = c.getContext('2d'); x.scale(dpr, dpr);
+  x.fillStyle = '#0e1430'; x.fillRect(0, 0, s, s);
+  if (cat === 'skins') drawMallet(x, s / 2, s / 2, 30, it, 0);
+  if (cat === 'pucks') {
+    if (it.trail) for (let i = 0; i < 6; i++) { x.globalAlpha = i / 12; x.fillStyle = it.trail === 'rainbow' ? rainbow(0, i * 50) : it.trail; x.beginPath(); x.arc(15 + i * 7, 70 - i * 5, 6 + i, 0, 7); x.fill(); }
+    x.globalAlpha = 1; drawPuck(x, 62, 34, 18, it, 0);
+  }
+  if (cat === 'boards') { x.save(); x.translate(18, 2); drawBoard(x, it, 54, 86, null, 0); x.restore(); }
+  if (cat === 'chars') { drawMallet(x, s / 2, s / 2, 34, getItem('skins', save.eq.skins), 0, it.face); }
+  return c;
+}
+function renderShop() {
+  $('shopCoins').textContent = save.coins;
+  $('tabs').innerHTML = '';
+  Object.entries(SHOP).forEach(([k, v]) => {
+    const b = document.createElement('button'); b.textContent = v.title; if (k === shopTab) b.className = 'sel';
+    b.onclick = () => { shopTab = k; SFX.click(); renderShop(); }; $('tabs').appendChild(b);
+  });
+  const box = $('items'); box.innerHTML = '';
+  SHOP[shopTab].items.forEach(it => {
+    const owned = save.owned[shopTab].includes(it.id), eq = save.eq[shopTab] === it.id;
+    const d = document.createElement('div'); d.className = 'item' + (eq ? ' equipped' : '');
+    d.appendChild(preview(shopTab, it));
+    d.insertAdjacentHTML('beforeend', `<div class="name">${it.name}</div><div class="perk">${it.perk}</div>`);
+    const b = document.createElement('button');
+    if (eq) { b.textContent = '✓ Equipped'; b.disabled = true; }
+    else if (owned) { b.textContent = 'Equip'; b.onclick = () => { save.eq[shopTab] = it.id; persist(); SFX.click(); renderShop(); }; }
+    else {
+      b.innerHTML = `Buy 🪙 ${it.price}`; b.disabled = save.coins < it.price;
+      b.onclick = () => {
+        if (save.coins < it.price) return;
+        save.coins -= it.price; save.owned[shopTab].push(it.id); save.eq[shopTab] = it.id; persist();
+        SFX.buy(); toast(`Bought ${it.name}!`); renderShop();
+      };
+    }
+    d.appendChild(b); box.appendChild(d);
+  });
+}
+
+$('playBtn').onclick = () => { audio(); SFX.click(); newGame(); setState('play'); };
+$('againBtn').onclick = () => { SFX.click(); newGame(); setState('play'); };
+$('overMenu').onclick = () => { SFX.click(); G = null; setState('menu'); };
+$('shopBtn').onclick = () => { SFX.click(); setState('shop'); };
+$('shopBack').onclick = () => { SFX.click(); setState('menu'); };
+$('helpBtn').onclick = () => { SFX.click(); setState('help'); };
+$('helpBack').onclick = () => { SFX.click(); setState('menu'); };
+$('soundBtn').onclick = () => { save.sound = !save.sound; persist(); SFX.click(); refreshMenu(); };
+$('resumeBtn').onclick = () => { SFX.click(); setState('play'); };
+$('quitBtn').onclick = () => { SFX.click(); G = null; setState('menu'); };
+
+setState('menu');
+window.__airHockey = { get G() { return G; }, save, setState, newGame, mouse };
+})();
+</script>
+</body>
+</html>
